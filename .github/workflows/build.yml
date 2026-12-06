@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'package/**'
+      - 'luci-app-iptv-vlan/**'
       - '.github/workflows/build.yml'
 
 permissions:
@@ -34,7 +34,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential curl zstd xz-utils file rsync \
+            build-essential curl zstd xz-utils file rsync zip \
             gawk flex bison gettext libncurses-dev libssl-dev python3 python3-pip
 
       - name: Download OpenWrt SDK (${{ matrix.ver }})
@@ -47,21 +47,32 @@ jobs:
           tar --zstd -xf sdk.tar.zst -C sdk --strip-components=1
           ls sdk | head
 
-      - name: Update feeds
+      - name: Prepare feeds
         working-directory: sdk
         run: |
+          sed -i '/telephony/d; /video/d' feeds.conf.default
+          sed -i 's#git\.openwrt\.org/openwrt/#github.com/openwrt/#g; s#git\.openwrt\.org/feed/#github.com/openwrt/#g; s#git\.openwrt\.org/project/#github.com/openwrt/#g' feeds.conf.default
+          # 本插件不依赖 nginx，移除后避免 25.12 SDK 的 kconfig 递归依赖报错
+          rm -rf feeds/packages/net/nginx package/feeds/packages/nginx
           ./scripts/feeds update -a
-          ./scripts/feeds install -a
 
       - name: Install plugin source
         run: |
           rm -rf sdk/package/luci-app-iptv-vlan
-          cp -a package/luci-app-iptv-vlan sdk/package/
+          cp -a luci-app-iptv-vlan sdk/package/
           ls sdk/package/luci-app-iptv-vlan
+
+      - name: Refresh indexes and install feeds
+        working-directory: sdk
+        run: |
+          # 新放入 package/ 的包必须先重建索引，否则 make 找不到 package/xxx/compile 目标
+          ./scripts/feeds update -i -a
+          ./scripts/feeds install -a
 
       - name: Configure
         working-directory: sdk
         run: |
+          sed -i '/^CONFIG_PACKAGE_luci-app-iptv-vlan=/d' .config 2>/dev/null || true
           echo 'CONFIG_PACKAGE_luci-app-iptv-vlan=y' >> .config
           make defconfig
           grep -q '^CONFIG_PACKAGE_luci-app-iptv-vlan=y' .config || {
@@ -71,7 +82,7 @@ jobs:
       - name: Build package
         working-directory: sdk
         run: |
-          make -j$(nproc) package/luci-app-iptv-vlan/install V=s
+          make -j$(nproc) package/luci-app-iptv-vlan/compile V=s
 
       - name: Collect artifact
         run: |
@@ -114,7 +125,7 @@ jobs:
 
             架构 `all`，任何设备都能装。纯 shell + LuCI，无二进制。
 
-            功能：LuCI 填写 VID（1-4094）、802.1Q 单线复用 / 桥接模式、
+            功能：LuCI 里填 VID（1-4094）、802.1Q 单线复用 / 桥接模式、
             自动创建 IPTV 接口并加入 wan 防火墙区域，默认 `defaultroute=0` 防止抢默认路由。
 
             安装后：LuCI → 网络 → IPTV VLAN。填 VID、选上游设备（DSA 下通常为 wan），

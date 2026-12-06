@@ -52,16 +52,17 @@ GitHub Actions 自动跑两个 job：
 | 24.10.8 | x86/64 gcc-13.3.0 | `.ipk` |
 | 25.12.6 | x86/64 gcc-14.3.0 | `.apk` |
 
-改 `package/**` 里任何文件或手动点 **Run workflow** 即触发。产物发布到 Releases，并作为 Actions artifact 保留 90 天。
+改 `luci-app-iptv-vlan/**` 里任何文件或手动点 **Run workflow** 即触发。产物发布到 Releases，并作为 Actions artifact 保留 90 天。
 
 本地编译（需 OpenWrt SDK）：
 
 ```sh
-cp -a package/luci-app-iptv-vlan <sdk>/package/
+cp -a luci-app-iptv-vlan <sdk>/package/
 cd <sdk>
+./scripts/feeds update -i -a && ./scripts/feeds install -a
 echo 'CONFIG_PACKAGE_luci-app-iptv-vlan=y' >> .config
 make defconfig
-make package/luci-app-iptv-vlan/install
+make package/luci-app-iptv-vlan/compile
 ```
 
 ## 注意
