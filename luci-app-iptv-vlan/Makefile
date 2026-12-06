@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-iptv-vlan
 PKG_VERSION:=1.0.0
-PKG_RELEASE:=1
+PKG_RELEASE:=2
 PKG_LICENSE:=GPL-2.0-only
 PKG_MAINTAINER:=563617356
 
@@ -41,8 +41,8 @@ define Package/luci-app-iptv-vlan/install
 	$(INSTALL_DATA) ./files/usr/share/luci/menu.d/luci-app-iptv-vlan.json $(1)/usr/share/luci/menu.d/luci-app-iptv-vlan.json
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/acl.d
 	$(INSTALL_DATA) ./files/usr/share/rpcd/acl.d/luci-app-iptv-vlan.json $(1)/usr/share/rpcd/acl.d/luci-app-iptv-vlan.json
-	$(INSTALL_DIR) $(1)/htdocs/luci-static/resources/view
-	$(INSTALL_DATA) ./htdocs/luci-static/resources/view/iptv_vlan.js $(1)/htdocs/luci-static/resources/view/iptv_vlan.js
+	$(INSTALL_DIR) $(1)/www/luci-static/resources/view
+	$(INSTALL_DATA) ./htdocs/luci-static/resources/view/iptv_vlan.js $(1)/www/luci-static/resources/view/iptv_vlan.js
 endef
 
 $(eval $(call BuildPackage,luci-app-iptv-vlan))
