@@ -5,13 +5,19 @@
       "ubus": {
         "luci": ["get", "apply"]
       },
-      "uci": ["iptv_vlan", "network", "firewall"]
+      "uci": ["iptv_vlan", "network", "firewall"],
+      "file": {
+        "/usr/sbin/iptv-vlan-setup": ["exec"]
+      }
     },
     "write": {
       "ubus": {
         "luci": ["set", "apply", "restart"]
       },
-      "uci": ["iptv_vlan", "network", "firewall"]
+      "uci": ["iptv_vlan", "network", "firewall"],
+      "file": {
+        "/usr/sbin/iptv-vlan-setup": ["exec"]
+      }
     }
   }
 }
