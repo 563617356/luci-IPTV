@@ -65,6 +65,16 @@ do_apply() {
 	uci set network.iptv_v.ifname="$wan"
 	uci set network.iptv_v.vid="$vid"
 
+	# 先建立 interface 段（uci 不能在无类型的段上直接写选项）
+	uci set network.iptv=interface
+	uci set network.iptv.proto="$proto"
+	uci set network.iptv.defaultroute="$dr"
+	uci set network.iptv.metric="$metric"
+	[ "$proto" = "pppoe" ] && {
+		uci set network.iptv.username="$user"
+		uci set network.iptv.password="$pass"
+	}
+
 	if [ "$mode" = "bridge" ]; then
 		# 桥接模式：VLAN 子接口 + 指定 LAN 口桥接，供机顶盒直接插线
 		uci set network.iptv_br=device
@@ -76,15 +86,6 @@ do_apply() {
 	else
 		uci set network.iptv.device="$wan.$vid"
 	fi
-
-	uci set network.iptv=interface
-	uci set network.iptv.proto="$proto"
-	uci set network.iptv.defaultroute="$dr"
-	uci set network.iptv.metric="$metric"
-	[ "$proto" = "pppoe" ] && {
-		uci set network.iptv.username="$user"
-		uci set network.iptv.password="$pass"
-	}
 
 	for z in $(wan_zones); do
 		uci add_list "firewall.$z.network=iptv"
