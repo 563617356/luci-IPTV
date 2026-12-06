@@ -1,0 +1,17 @@
+{
+  "luci-app-iptv-vlan": {
+    "description": "Grant access to IPTV VLAN configuration",
+    "read": {
+      "ubus": {
+        "luci": ["get", "apply"]
+      },
+      "uci": ["iptv_vlan", "network", "firewall"]
+    },
+    "write": {
+      "ubus": {
+        "luci": ["set", "apply", "restart"]
+      },
+      "uci": ["iptv_vlan", "network", "firewall"]
+    }
+  }
+}

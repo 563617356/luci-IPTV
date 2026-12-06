@@ -1,0 +1,112 @@
+#!/bin/sh
+# IPTV VLAN setup for OpenWrt 24.10 / 25.12 (DSA + swconfig)
+# Usage: iptv-vlan-setup [apply|stop|status]
+
+log() { logger -t iptv-vlan "$*"; }
+
+get() { uci -q get "iptv_vlan.general.$1"; }
+
+valid_vid() {
+	case "$1" in
+		''|*[!0-9]*) return 1 ;;
+	esac
+	[ "$1" -ge 1 ] && [ "$1" -le 4094 ]
+}
+
+# 找到 wan 区域对应的 firewall zone（通常是 @zone[0]，但不写死）
+wan_zones() {
+	uci show firewall 2>/dev/null | sed -n "s/^firewall\.\(@zone\[[0-9]*\]\)\.name='wan'$/\1/p"
+}
+
+cleanup_config() {
+	uci -q delete network.iptv_v
+	uci -q delete network.iptv_br
+	uci -q delete network.iptv
+	for z in $(wan_zones); do
+		uci -q del_list "firewall.$z.network=iptv"
+	done
+}
+
+reload() {
+	uci commit network
+	uci commit firewall
+	/etc/init.d/network reload >/dev/null 2>&1
+}
+
+do_stop() {
+	cleanup_config
+	reload
+	log "stopped"
+}
+
+do_apply() {
+	local enabled vid mode wan lan proto dr metric user pass zone
+
+	enabled=$(get enabled); vid=$(get vid); mode=$(get mode)
+	wan=$(get wan_iface); lan=$(get lan_iface); proto=$(get proto)
+	dr=$(get defaultroute); metric=$(get metric)
+	user=$(get username); pass=$(get password)
+
+	[ "$enabled" = "1" ] || { do_stop; return 0; }
+	valid_vid "$vid" || { log "invalid VID '$vid', must be 1-4094"; return 1; }
+
+	[ -n "$wan" ] || wan=$(uci -q get network.wan.device)
+	[ -n "$wan" ] || wan=wan
+	[ -n "$dr" ] || dr=0
+	[ -n "$metric" ] || metric=20
+	[ -n "$proto" ] || proto=dhcp
+
+	cleanup_config
+
+	# 802.1Q VLAN 子接口（DSA 下 wan 就是 wan / lan4 等设备名）
+	uci set network.iptv_v=device
+	uci set network.iptv_v.type=8021q
+	uci set network.iptv_v.name="$wan.$vid"
+	uci set network.iptv_v.ifname="$wan"
+	uci set network.iptv_v.vid="$vid"
+
+	if [ "$mode" = "bridge" ]; then
+		# 桥接模式：VLAN 子接口 + 指定 LAN 口桥接，供机顶盒直接插线
+		uci set network.iptv_br=device
+		uci set network.iptv_br.type=bridge
+		uci set network.iptv_br.name=br-iptv
+		uci add_list network.iptv_br.ports="$wan.$vid"
+		[ -n "$lan" ] && uci add_list network.iptv_br.ports="$lan"
+		uci set network.iptv.device=br-iptv
+	else
+		uci set network.iptv.device="$wan.$vid"
+	fi
+
+	uci set network.iptv=interface
+	uci set network.iptv.proto="$proto"
+	uci set network.iptv.defaultroute="$dr"
+	uci set network.iptv.metric="$metric"
+	[ "$proto" = "pppoe" ] && {
+		uci set network.iptv.username="$user"
+		uci set network.iptv.password="$pass"
+	}
+
+	for z in $(wan_zones); do
+		uci add_list "firewall.$z.network=iptv"
+	done
+
+	reload
+	log "applied: enabled=$enabled vid=$vid mode=$mode wan=$wan lan=$lan proto=$proto defaultroute=$dr metric=$metric"
+}
+
+do_status() {
+	echo "IPTV VLAN status:"
+	uci show iptv_vlan 2>/dev/null
+	echo "--- generated network ---"
+	uci show network.iptv 2>/dev/null
+	uci show network.iptv_v 2>/dev/null
+	uci show network.iptv_br 2>/dev/null
+	ifstatus iptv 2>/dev/null | grep -E '"(up|ipaddr|address|proto)"' | head -10
+}
+
+case "${1:-apply}" in
+	apply)  do_apply ;;
+	stop)   do_stop ;;
+	status) do_status ;;
+	*) echo "Usage: $0 [apply|stop|status]" >&2; exit 1 ;;
+esac

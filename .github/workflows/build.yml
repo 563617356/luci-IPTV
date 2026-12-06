@@ -1,0 +1,125 @@
+name: Build IPTV VLAN IPK + APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'package/**'
+      - '.github/workflows/build.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - ver: 24.10.8
+            gcc: gcc-13.3.0
+            fmt: ipk
+          - ver: 25.12.6
+            gcc: gcc-14.3.0
+            fmt: apk
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential curl zstd xz-utils file rsync \
+            gawk flex bison gettext libncurses-dev libssl-dev python3 python3-pip
+
+      - name: Download OpenWrt SDK (${{ matrix.ver }})
+        run: |
+          SDK="openwrt-sdk-${{ matrix.ver }}-x86-64_${{ matrix.gcc }}_musl.Linux-x86_64.tar.zst"
+          echo "SDK=$SDK"
+          curl -fL --retry 3 --retry-delay 5 -o sdk.tar.zst \
+            "https://downloads.openwrt.org/releases/${{ matrix.ver }}/targets/x86/64/$SDK"
+          mkdir -p sdk
+          tar --zstd -xf sdk.tar.zst -C sdk --strip-components=1
+          ls sdk | head
+
+      - name: Update feeds
+        working-directory: sdk
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Install plugin source
+        run: |
+          rm -rf sdk/package/luci-app-iptv-vlan
+          cp -a package/luci-app-iptv-vlan sdk/package/
+          ls sdk/package/luci-app-iptv-vlan
+
+      - name: Configure
+        working-directory: sdk
+        run: |
+          echo 'CONFIG_PACKAGE_luci-app-iptv-vlan=y' >> .config
+          make defconfig
+          grep -q '^CONFIG_PACKAGE_luci-app-iptv-vlan=y' .config || {
+            echo "::error::plugin config missing after defconfig"; exit 1;
+          }
+
+      - name: Build package
+        working-directory: sdk
+        run: |
+          make -j$(nproc) package/luci-app-iptv-vlan/install V=s
+
+      - name: Collect artifact
+        run: |
+          mkdir -p out
+          find sdk/bin -type f \( -name 'luci-app-iptv-vlan*.ipk' -o -name 'luci-app-iptv-vlan*.apk' \) -exec cp -v {} out/ \;
+          ls -lh out/
+          [ -n "$(ls -A out)" ] || { echo "::error::no package produced"; exit 1; }
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: luci-app-iptv-vlan-${{ matrix.fmt }}
+          path: out/*
+          if-no-files-found: error
+          retention-days: 90
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: List packages
+        run: ls -lh artifacts/
+
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0-${{ github.run_number }}
+          name: luci-app-iptv-vlan v1.0.0
+          body: |
+            IPTV VLAN (VID) LuCI 插件 —— 只含插件包，不是固件。
+
+            - `*-all.ipk` → OpenWrt / ImmortalWrt 24.10 及更早（opkg）
+            - `*.apk` → OpenWrt / ImmortalWrt 25.12+（apk）
+
+            架构 `all`，任何设备都能装。纯 shell + LuCI，无二进制。
+
+            功能：LuCI 填写 VID（1-4094）、802.1Q 单线复用 / 桥接模式、
+            自动创建 IPTV 接口并加入 wan 防火墙区域，默认 `defaultroute=0` 防止抢默认路由。
+
+            安装后：LuCI → 网络 → IPTV VLAN。填 VID、选上游设备（DSA 下通常为 wan），
+            点 Apply，然后 `ifstatus iptv` 确认拿到内网 IP。
+            配合 rtp2httpd / udpxy 可转单播供 APTV 播放。
+          files: artifacts/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
