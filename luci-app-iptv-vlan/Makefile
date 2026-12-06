@@ -8,6 +8,10 @@ PKG_MAINTAINER:=563617356
 
 include $(INCLUDE_DIR)/package.mk
 
+# 纯文件包：没有 src/ 需要编译，覆盖默认的 Build/Compile（否则会去空 build_dir 里跑 make）
+define Build/Compile
+endef
+
 define Package/luci-app-iptv-vlan
   SECTION:=luci
   CATEGORY:=LuCI
